@@ -27,104 +27,224 @@
   .row { display: flex; gap: 8px; flex-wrap: wrap; }
   input[type=url] { flex: 1 1 280px; min-width: 0; padding: 10px 12px; font: inherit; color: var(--text);
     background: var(--bg); border: 1px solid var(--border); border-radius: 8px; }
-  button, .btn { padding: 10px 14px; font: inherit; font-weight: 600; border-radius: 8px; cursor: pointer;
-    border: 1px solid var(--border); background: var(--card); color: var(--text); text-decoration: none; }
+  button { padding: 10px 14px; font: inherit; font-weight: 600; border-radius: 8px; cursor: pointer;
+    border: 1px solid var(--border); background: var(--card); color: var(--text); }
   button.primary { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
   button:disabled { opacity: .5; cursor: not-allowed; }
+  #drop { display: block; border: 2px dashed var(--border); border-radius: 10px; padding: 24px 16px; text-align: center;
+    color: var(--muted); cursor: pointer; font-weight: 400; margin: 0; }
+  #drop.over { border-color: var(--accent); color: var(--text); }
+  #drop strong { color: var(--accent); }
+  .or { text-align: center; color: var(--muted); margin: 14px 0; font-size: .9rem; }
   #preview { display: none; margin-top: 16px; text-align: center; }
   #preview img { max-width: 100%; max-height: 320px; border-radius: 8px; border: 1px solid var(--border); }
-  .engines { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 8px; margin-top: 12px; }
+  #source { margin: 8px 0 0; color: var(--muted); font-size: .9rem; word-break: break-all; }
+  #clear { margin-top: 8px; }
+  .engines { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 8px; margin-top: 16px; }
   .engines button { width: 100%; text-align: left; }
   .engines small { display: block; font-weight: 400; color: var(--muted); }
   .note { background: var(--warn-bg); color: var(--warn-text); border-radius: 8px; padding: 10px 12px; font-size: .92rem; }
   .muted { color: var(--muted); font-size: .92rem; }
-  ul { padding-left: 20px; margin: 8px 0 0; }
-  a { color: var(--accent); }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
 </style>
 </head>
 <body>
 <main>
   <h1>Reversearch</h1>
-  <p class="sub">Find where an image appears online. Paste an image link and send it to several reverse image search engines at once.</p>
+  <p class="sub">Find where an image appears online. Upload a photo or paste a link, then search several reverse image search engines at once.</p>
 
   <section class="card">
-    <label for="url">Image URL</label>
+    <label id="drop" for="file">
+      <strong>Choose an image</strong>, drag it here, or paste it (Ctrl+V)
+    </label>
+    <input id="file" class="sr" type="file" accept="image/*">
+
+    <div class="or">or use an image link</div>
     <div class="row">
-      <input id="url" type="url" placeholder="https://example.com/photo.jpg" autocomplete="off">
+      <input id="url" type="url" placeholder="https://example.com/photo.jpg" autocomplete="off" aria-label="Image URL">
+    </div>
+
+    <div id="preview">
+      <img id="img" alt="Preview of the image to search">
+      <p id="source"></p>
+      <button id="clear">Clear</button>
+    </div>
+
+    <div class="engines" id="engines"></div>
+    <div class="row" style="margin-top:12px">
       <button id="all" class="primary" disabled>Search all</button>
     </div>
-    <div id="preview"><img id="img" alt="Preview of the image to search"></div>
-    <div class="engines" id="engines"></div>
-    <p class="muted" style="margin:12px 0 0">"Search all" opens one tab per engine. If only one opens, allow pop-ups for this site.</p>
-  </section>
-
-  <section class="card">
-    <label>Have a file on your computer instead?</label>
-    <p class="muted" style="margin:0">This page runs entirely in your browser and has no server, so it can't upload files for you. Open an engine below and drag your image into its upload box:</p>
-    <ul id="uploads"></ul>
+    <p class="muted" style="margin:12px 0 0">Each engine opens in its own tab. If only one opens, allow pop-ups for this site.
+      Uploaded images go straight from your browser to the engines you pick; this site has no server and stores nothing.</p>
   </section>
 
   <p class="note">Use this to check where your own photos are posted, spot fake profiles, or find an image's original source. Don't use it to track down or identify people who haven't agreed to it.</p>
 </main>
 
 <script>
+  // post: how to send an uploaded file. Engines without one open their own upload page instead.
   const engines = [
-    { name: "Google Lens", note: "Broadest coverage", search: u => "https://lens.google.com/uploadbyurl?url=" + u, upload: "https://lens.google.com/" },
-    { name: "Bing Visual", note: "Good for products & pages", search: u => "https://www.bing.com/images/search?view=detailv2&iss=sbi&q=imgurl:" + u, upload: "https://www.bing.com/visualsearch" },
-    { name: "Yandex", note: "Strong on similar images", search: u => "https://yandex.com/images/search?rpt=imageview&url=" + u, upload: "https://yandex.com/images/" },
-    { name: "TinEye", note: "Exact copies & edits", search: u => "https://tineye.com/search?url=" + u, upload: "https://tineye.com/" },
-    { name: "SauceNAO", note: "Art & illustrations", search: u => "https://saucenao.com/search.php?url=" + u, upload: "https://saucenao.com/" },
+    { name: "Google Lens", note: "Broadest coverage",
+      byUrl: u => "https://lens.google.com/uploadbyurl?url=" + u,
+      post: () => ({ action: "https://lens.google.com/v3/upload?ep=ccm&s=&st=" + Date.now(), field: "encoded_image" }) },
+    { name: "Bing Visual", note: "Good for products & pages",
+      byUrl: u => "https://www.bing.com/images/search?view=detailv2&iss=sbi&q=imgurl:" + u,
+      post: () => ({ action: "https://www.bing.com/images/search?view=detailv2&iss=sbiupload&FORM=SBIHMP", field: "imageBin", base64: true, extra: { cbir: "sbi" } }) },
+    { name: "Yandex", note: "Strong on similar images",
+      byUrl: u => "https://yandex.com/images/search?rpt=imageview&url=" + u,
+      post: () => ({ action: "https://yandex.com/images/search?rpt=imageview", field: "upfile" }) },
+    { name: "SauceNAO", note: "Art & illustrations",
+      byUrl: u => "https://saucenao.com/search.php?url=" + u,
+      post: () => ({ action: "https://saucenao.com/search.php", field: "file" }) },
+    { name: "TinEye", note: "Exact copies & edits",
+      byUrl: u => "https://tineye.com/search?url=" + u,
+      post: null, uploadPage: "https://tineye.com/" },
   ];
 
-  const input = document.getElementById("url");
-  const allBtn = document.getElementById("all");
-  const grid = document.getElementById("engines");
-  const preview = document.getElementById("preview");
-  const img = document.getElementById("img");
+  const $ = id => document.getElementById(id);
+  const urlInput = $("url"), fileInput = $("file"), drop = $("drop");
+  const allBtn = $("all"), preview = $("preview"), img = $("img"), source = $("source");
 
-  function currentUrl() {
-    try {
-      const u = new URL(input.value.trim());
-      return /^https?:$/.test(u.protocol) ? u.href : null;
-    } catch { return null; }
-  }
+  let file = null;       // File chosen by the user
+  let fileB64 = null;    // base64 of that file, for engines that want it
+  let objectUrl = null;
 
   const buttons = engines.map(e => {
     const b = document.createElement("button");
     b.disabled = true;
     b.innerHTML = `${e.name}<small>${e.note}</small>`;
-    b.onclick = () => open(e);
-    grid.appendChild(b);
-    return b;
+    b.onclick = () => search(e);
+    $("engines").appendChild(b);
+    return { b, e };
   });
 
-  const list = document.getElementById("uploads");
-  engines.forEach(e => {
-    const li = document.createElement("li");
-    li.innerHTML = `<a href="${e.upload}" target="_blank" rel="noopener noreferrer">${e.name}</a> — ${e.note.toLowerCase()}`;
-    list.appendChild(li);
+  function linkUrl() {
+    try {
+      const u = new URL(urlInput.value.trim());
+      return /^https?:$/.test(u.protocol) ? u.href : null;
+    } catch { return null; }
+  }
+
+  function refresh() {
+    const link = linkUrl();
+    const ready = !!(file || link);
+    allBtn.disabled = !ready;
+    buttons.forEach(({ b, e }) => {
+      b.disabled = !ready;
+      if (file && !e.post) b.querySelector("small").textContent = "Opens its upload page; drop the image there";
+      else b.querySelector("small").textContent = e.note;
+    });
+    if (file) {
+      img.src = objectUrl;
+      source.textContent = `${file.name || "Pasted image"} · ${(file.size / 1024).toFixed(0)} KB`;
+      preview.style.display = "block";
+    } else if (link) {
+      img.src = link;
+      source.textContent = link;
+      preview.style.display = "block";
+    } else {
+      preview.style.display = "none";
+      img.removeAttribute("src");
+    }
+  }
+
+  function setFile(f) {
+    if (!f || !f.type.startsWith("image/")) return;
+    if (objectUrl) URL.revokeObjectURL(objectUrl);
+    file = f;
+    objectUrl = URL.createObjectURL(f);
+    urlInput.value = "";
+    fileB64 = null;
+    const r = new FileReader();
+    r.onload = () => { fileB64 = String(r.result).split(",")[1]; };
+    r.readAsDataURL(f);
+    refresh();
+  }
+
+  function clearAll() {
+    if (objectUrl) URL.revokeObjectURL(objectUrl);
+    file = fileB64 = objectUrl = null;
+    urlInput.value = "";
+    fileInput.value = "";
+    refresh();
+  }
+
+  let tabCount = 0;
+  function postFile(e) {
+    const p = e.post();
+    const form = document.createElement("form");
+    form.method = "POST";
+    form.action = p.action;
+    form.enctype = "multipart/form-data";
+    form.target = "rs_" + (++tabCount);
+    form.style.display = "none";
+
+    if (p.base64) {
+      const t = document.createElement("input");
+      t.type = "hidden"; t.name = p.field; t.value = fileB64 || "";
+      form.appendChild(t);
+    } else {
+      const fi = document.createElement("input");
+      fi.type = "file"; fi.name = p.field;
+      const dt = new DataTransfer();
+      dt.items.add(file);
+      fi.files = dt.files;
+      form.appendChild(fi);
+    }
+    for (const [k, v] of Object.entries(p.extra || {})) {
+      const h = document.createElement("input");
+      h.type = "hidden"; h.name = k; h.value = v;
+      form.appendChild(h);
+    }
+    document.body.appendChild(form);
+    window.open("about:blank", form.target);
+    form.submit();
+    form.remove();
+  }
+
+  function search(e) {
+    if (file) {
+      if (e.post) postFile(e);
+      else window.open(e.uploadPage, "_blank", "noopener");
+      return;
+    }
+    const link = linkUrl();
+    if (link) window.open(e.byUrl(encodeURIComponent(link)), "_blank", "noopener");
+  }
+
+  // Wait for base64 encoding (needed by Bing) before searching.
+  function whenReady(fn) {
+    if (!file || fileB64) return fn();
+    const t = setInterval(() => { if (fileB64) { clearInterval(t); fn(); } }, 50);
+  }
+
+  buttons.forEach(({ b, e }) => b.onclick = () => whenReady(() => search(e)));
+  allBtn.onclick = () => whenReady(() => engines.forEach(search));
+
+  fileInput.addEventListener("change", () => setFile(fileInput.files[0]));
+  urlInput.addEventListener("input", () => {
+    if (urlInput.value.trim() && file) {
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+      file = fileB64 = objectUrl = null;
+      fileInput.value = "";
+    }
+    refresh();
   });
+  urlInput.addEventListener("keydown", ev => { if (ev.key === "Enter" && linkUrl()) allBtn.click(); });
+  $("clear").onclick = clearAll;
+  img.onerror = () => { if (!file) preview.style.display = "none"; };
 
-  function open(e) {
-    const u = currentUrl();
-    if (u) window.open(e.search(encodeURIComponent(u)), "_blank", "noopener");
-  }
-
-  function update() {
-    const u = currentUrl();
-    allBtn.disabled = !u;
-    buttons.forEach(b => b.disabled = !u);
-    if (u) { img.src = u; preview.style.display = "block"; }
-    else { preview.style.display = "none"; img.removeAttribute("src"); }
-  }
-
-  img.onerror = () => { preview.style.display = "none"; };
-  input.addEventListener("input", update);
-  input.addEventListener("keydown", ev => { if (ev.key === "Enter" && currentUrl()) allBtn.click(); });
-  allBtn.onclick = () => engines.forEach(open);
+  ["dragenter", "dragover"].forEach(t => drop.addEventListener(t, ev => { ev.preventDefault(); drop.classList.add("over"); }));
+  ["dragleave", "drop"].forEach(t => drop.addEventListener(t, ev => { ev.preventDefault(); drop.classList.remove("over"); }));
+  drop.addEventListener("drop", ev => setFile(ev.dataTransfer.files[0]));
+  document.addEventListener("paste", ev => {
+    const item = [...(ev.clipboardData?.items || [])].find(i => i.type.startsWith("image/"));
+    if (item) { ev.preventDefault(); setFile(item.getAsFile()); }
+  });
 
   const q = new URLSearchParams(location.search).get("url");
-  if (q) { input.value = q; update(); }
+  if (q) urlInput.value = q;
+  refresh();
 </script>
 </body>
 </html>
