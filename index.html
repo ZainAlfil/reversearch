@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Reversearch</title>
+<meta name="description" content="Search for where an image appears online using several reverse image search engines at once.">
+<style>
+  :root {
+    --bg: #f6f7f9; --card: #ffffff; --text: #1b1f24; --muted: #5d6673;
+    --border: #d9dee5; --accent: #2f6fed; --accent-text: #ffffff; --warn-bg: #fff6e0; --warn-text: #6b4e00;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #121418; --card: #1b1e24; --text: #e7eaee; --muted: #9aa3ae;
+      --border: #2e333b; --accent: #5b8ef5; --accent-text: #0b0d10; --warn-bg: #2d2611; --warn-text: #f0d48a;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+    font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 760px; margin: 0 auto; padding: 32px 16px 48px; }
+  h1 { margin: 0 0 4px; font-size: 1.8rem; }
+  .sub { margin: 0 0 24px; color: var(--muted); }
+  .card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 20px; margin-bottom: 16px; }
+  label { display: block; font-weight: 600; margin-bottom: 6px; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; }
+  input[type=url] { flex: 1 1 280px; min-width: 0; padding: 10px 12px; font: inherit; color: var(--text);
+    background: var(--bg); border: 1px solid var(--border); border-radius: 8px; }
+  button, .btn { padding: 10px 14px; font: inherit; font-weight: 600; border-radius: 8px; cursor: pointer;
+    border: 1px solid var(--border); background: var(--card); color: var(--text); text-decoration: none; }
+  button.primary { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
+  button:disabled { opacity: .5; cursor: not-allowed; }
+  #preview { display: none; margin-top: 16px; text-align: center; }
+  #preview img { max-width: 100%; max-height: 320px; border-radius: 8px; border: 1px solid var(--border); }
+  .engines { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 8px; margin-top: 12px; }
+  .engines button { width: 100%; text-align: left; }
+  .engines small { display: block; font-weight: 400; color: var(--muted); }
+  .note { background: var(--warn-bg); color: var(--warn-text); border-radius: 8px; padding: 10px 12px; font-size: .92rem; }
+  .muted { color: var(--muted); font-size: .92rem; }
+  ul { padding-left: 20px; margin: 8px 0 0; }
+  a { color: var(--accent); }
+</style>
+</head>
+<body>
+<main>
+  <h1>Reversearch</h1>
+  <p class="sub">Find where an image appears online. Paste an image link and send it to several reverse image search engines at once.</p>
+
+  <section class="card">
+    <label for="url">Image URL</label>
+    <div class="row">
+      <input id="url" type="url" placeholder="https://example.com/photo.jpg" autocomplete="off">
+      <button id="all" class="primary" disabled>Search all</button>
+    </div>
+    <div id="preview"><img id="img" alt="Preview of the image to search"></div>
+    <div class="engines" id="engines"></div>
+    <p class="muted" style="margin:12px 0 0">"Search all" opens one tab per engine. If only one opens, allow pop-ups for this site.</p>
+  </section>
+
+  <section class="card">
+    <label>Have a file on your computer instead?</label>
+    <p class="muted" style="margin:0">This page runs entirely in your browser and has no server, so it can't upload files for you. Open an engine below and drag your image into its upload box:</p>
+    <ul id="uploads"></ul>
+  </section>
+
+  <p class="note">Use this to check where your own photos are posted, spot fake profiles, or find an image's original source. Don't use it to track down or identify people who haven't agreed to it.</p>
+</main>
+
+<script>
+  const engines = [
+    { name: "Google Lens", note: "Broadest coverage", search: u => "https://lens.google.com/uploadbyurl?url=" + u, upload: "https://lens.google.com/" },
+    { name: "Bing Visual", note: "Good for products & pages", search: u => "https://www.bing.com/images/search?view=detailv2&iss=sbi&q=imgurl:" + u, upload: "https://www.bing.com/visualsearch" },
+    { name: "Yandex", note: "Strong on similar images", search: u => "https://yandex.com/images/search?rpt=imageview&url=" + u, upload: "https://yandex.com/images/" },
+    { name: "TinEye", note: "Exact copies & edits", search: u => "https://tineye.com/search?url=" + u, upload: "https://tineye.com/" },
+    { name: "SauceNAO", note: "Art & illustrations", search: u => "https://saucenao.com/search.php?url=" + u, upload: "https://saucenao.com/" },
+  ];
+
+  const input = document.getElementById("url");
+  const allBtn = document.getElementById("all");
+  const grid = document.getElementById("engines");
+  const preview = document.getElementById("preview");
+  const img = document.getElementById("img");
+
+  function currentUrl() {
+    try {
+      const u = new URL(input.value.trim());
+      return /^https?:$/.test(u.protocol) ? u.href : null;
+    } catch { return null; }
+  }
+
+  const buttons = engines.map(e => {
+    const b = document.createElement("button");
+    b.disabled = true;
+    b.innerHTML = `${e.name}<small>${e.note}</small>`;
+    b.onclick = () => open(e);
+    grid.appendChild(b);
+    return b;
+  });
+
+  const list = document.getElementById("uploads");
+  engines.forEach(e => {
+    const li = document.createElement("li");
+    li.innerHTML = `<a href="${e.upload}" target="_blank" rel="noopener noreferrer">${e.name}</a> — ${e.note.toLowerCase()}`;
+    list.appendChild(li);
+  });
+
+  function open(e) {
+    const u = currentUrl();
+    if (u) window.open(e.search(encodeURIComponent(u)), "_blank", "noopener");
+  }
+
+  function update() {
+    const u = currentUrl();
+    allBtn.disabled = !u;
+    buttons.forEach(b => b.disabled = !u);
+    if (u) { img.src = u; preview.style.display = "block"; }
+    else { preview.style.display = "none"; img.removeAttribute("src"); }
+  }
+
+  img.onerror = () => { preview.style.display = "none"; };
+  input.addEventListener("input", update);
+  input.addEventListener("keydown", ev => { if (ev.key === "Enter" && currentUrl()) allBtn.click(); });
+  allBtn.onclick = () => engines.forEach(open);
+
+  const q = new URLSearchParams(location.search).get("url");
+  if (q) { input.value = q; update(); }
+</script>
+</body>
+</html>
